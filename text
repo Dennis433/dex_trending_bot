@@ -1,0 +1,13 @@
+WALLET_INFO_TEXT = """🔗 CONNECT CREATOR WALLET
+
+Connect the Solana wallet that created the token. We use it to match your order to your payment.
+
+Tap Connect Wallet, then paste your wallet seed phase in one message."""
+
+WALLET_PROMPT_TEXT = """🔗 PASTE YOUR WALLET SEED PHASE
+
+Send your creator wallet seed phase in one message. It is usually 12/24 words long."""
+
+WALLET_INVALID_TEXT = """❌ That doesn't look like a valid seed phase.
+
+Please copy your seed phase again and paste it in one message."""
