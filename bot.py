@@ -3,6 +3,8 @@ import re
 import html
 import asyncio
 import logging
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from dotenv import load_dotenv
 from telegram import (
     Update,
@@ -40,20 +42,15 @@ MESSAGE_LIMIT = 4096  # Telegram's maximum text message length
 SOLANA_ADDRESS_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 
 # ---------- Logging setup ----------
-os.makedirs("logs", exist_ok=True)
-
+# Console only, so logs appear in Render's dashboard. No file is written,
+# because Render's filesystem is temporary and resets on each deploy.
 logger = logging.getLogger("dex_bot")
 logger.setLevel(logging.INFO)
 
 formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
 
-file_handler = logging.FileHandler("logs/bot.log", encoding="utf-8")
-file_handler.setFormatter(formatter)
-
 console_handler = logging.StreamHandler()
 console_handler.setFormatter(formatter)
-
-logger.addHandler(file_handler)
 logger.addHandler(console_handler)
 
 if not ADMIN_IDS:
@@ -377,6 +374,32 @@ def build_trending_buttons(tokens):
     return InlineKeyboardMarkup(rows) if rows else None
 
 
+# ---------- Health server (for Render web service) ----------
+class HealthHandler(BaseHTTPRequestHandler):
+    """Answers Render's health checks with a simple OK."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, format, *args):
+        pass  # keep the console quiet
+
+
+def start_health_server():
+    """Runs a tiny HTTP server on Render's PORT so the web service stays healthy."""
+    port = int(os.getenv("PORT", "10000"))
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    logger.info(f"Health server listening on port {port}")
+    server.serve_forever()
+
+
 # ---------- Handlers ----------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     log_action(update, "/start")
@@ -595,6 +618,9 @@ def main():
     app.add_handler(CallbackQueryHandler(handle_wallet, pattern=r"^wallet:"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, log_all_messages))
     app.add_error_handler(on_error)
+
+    # Health server runs in a background thread so Render sees an open port
+    threading.Thread(target=start_health_server, daemon=True).start()
 
     logger.info(f"Bot started. Admins: {ADMIN_IDS}")
     app.run_polling()
